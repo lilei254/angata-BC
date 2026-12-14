@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC crop monitoring</title>
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#1f5e2e"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--g:#1f5e2e;--g2:#e8f1e6;--ink:#17231a;--mut:#5c6b5f;--line:#cfdccd;--bg:#f5f8f3}
+*{box-sizing:border-box}body{margin:0;font:16px/1.4 system-ui,sans-serif;color:var(--ink);background:var(--bg);padding-bottom:70px}
+header{background:var(--g);color:#fff;padding:12px 14px;position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center}
+header b{font-size:18px}header span{font-size:13px;opacity:.85}
+nav{display:flex;gap:6px;padding:8px 12px;background:#fff;border-bottom:1px solid var(--line)}
+nav button{flex:1}main{max-width:640px;margin:auto;padding:12px}
+section{background:#fff;border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
+h2{margin:0 0 10px;font-size:19px;color:var(--g)}h3{margin:14px 0 6px;font-size:16px;font-style:italic}
+label{display:block;font-size:14px;font-weight:600;margin:10px 0 3px}label i{color:#b3261e}
+input,select,textarea{width:100%;padding:10px;font:inherit;border:1px solid #9db39c;border-radius:6px;background:#fff}
+input[readonly]{background:var(--g2)}
+button{font:inherit;font-weight:600;padding:10px 12px;border:0;border-radius:6px;background:var(--g);color:#fff}
+button.o{background:#fff;color:var(--g);border:1.5px solid var(--g)}button.d{background:#fff;color:#8a1c1c;border:1px solid #8a1c1c}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}.grid label{margin:4px 0 0;font-weight:500;font-size:13px}
+.tabs{display:flex;gap:6px;margin-bottom:8px}.tabs button{flex:1;background:#fff;color:var(--g);border:1.5px solid var(--g)}
+.tabs button.on{background:var(--g);color:#fff}.avg{background:var(--g2);padding:8px 10px;border-radius:6px;font-size:14px;margin-top:6px}
+.note{color:var(--mut);font-size:13px;margin:4px 0}.row{display:flex;gap:8px;margin:8px 0}.row>*{flex:1}
+.save{position:fixed;bottom:0;left:0;right:0;padding:10px 12px;background:#fff;border-top:1px solid var(--line)}
+.save button{width:100%;padding:13px;font-size:17px}
+#toast{position:fixed;top:60px;left:50%;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:6px;display:none;z-index:9;max-width:90%}
+.rec{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+.ph{display:flex;align-items:center;gap:8px;margin:6px 0}.ph img{width:48px;height:48px;object-fit:cover;border-radius:4px}
+
+/* Kobo-style form */
+:root{--g:#2095f3;--g2:#eaf4fd;--ink:#22303c;--mut:#6b7a88;--line:#dde3e8;--bg:#eef1f4}
+header{background:#fff;color:var(--ink);border-bottom:4px solid var(--g);justify-content:center;gap:12px}
+main{background:#fff;min-height:85vh;padding:0 16px 24px}
+section{border:0;border-radius:0;padding:14px 0;margin:0}
+#vf>section{display:none}#vf>section.on{display:block}
+h2{color:var(--ink);text-align:center;border-bottom:1px solid var(--line);padding-bottom:10px}
+label{margin-top:18px}
+input,select,textarea{border:0;border-bottom:1px solid #9aa7b2;border-radius:0;background:#fff}
+input:focus,select:focus,textarea:focus{outline:0;border-bottom:2px solid var(--g)}
+input[readonly]{background:var(--bg)}
+#prog{height:4px;background:var(--line);margin:0 -16px}#prog div{height:4px;background:var(--g);transition:width .2s}
+.save{display:flex;gap:8px}.save button{flex:1}
+#map{height:55vh;min-height:280px;margin:8px 0;z-index:0;background:var(--bg)}
+[hidden]{display:none!important}
+</style><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"><script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script><script src="https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/sql-wasm.js"></script></head><body>
+<header><b>BC crop monitoring</b><span id="cnt"></span></header>
+<nav><button class="o" onclick="show('f')">Form</button><button class="o" onclick="show('r')">Saved records</button></nav>
+<div id="toast"></div>
+<main>
+<div id="vf"><div id="prog"><div id="bar"></div></div>
+<section><h2>1. Field details</h2>
+<label>Biochar field ID <i>*</i></label><select id="biochar_id"></select>
+<label>Field name</label><input id="field_name" readonly>
+<label>Field number</label><input id="field_number" readonly>
+<label>Date of entry <i>*</i></label><input id="entry_date" type="date">
+<label>Name of field person <i>*</i></label><input id="enumerator" autocomplete="name">
+<label>Trial plot</label><input id="trial_plot"><label>Plot</label><input id="plot">
+<label>Trial plot 1 acre</label><input id="trial_plot_1_acre"></section>
+
+<section><h2>2. Shoot</h2><h3>Field boundary (polygon)</h3>
+<p class="note">Press start, walk round the whole field, then press stop.</p>
+<div id="map"></div>
+<div class="row"><button id="bs" onclick="bnd()">Start walking</button></div>
+<div class="avg" id="bi">No boundary recorded</div></section>
+
+<section><h2>Sample stations</h2><div class="tabs" id="tabs"></div><div id="st"></div></section>
+
+<section><h2>General observation and photos</h2>
+<label>General observation</label><textarea id="general_observation" rows="3"></textarea>
+<p class="note">Take the 5 photos at the end, after all the data has been collected.</p><div id="ph"></div></section>
+</div>
+<div id="vr" style="display:none"><section><h2>Saved records</h2><div class="row"><button onclick="csv(true)">Send CSV</button><button class="o" onclick="csv()">Download CSV</button><button class="o" onclick="json()">Backup JSON (with photos)</button></div><div class="row"><button class="o" onclick="geojson()">Polygons GeoJSON</button><button class="o" onclick="gpkg()">Polygons GeoPackage</button></div><div id="rl"></div></section></div>
+</main>
+<div class="save" id="sv"><button class="o" id="bk" onclick="page(pg-1)">Back</button><button id="nx" onclick="page(pg+1)">Next</button><button id="sb" onclick="save()">Save record</button></div>
+
+<script>
+const T={a:'CONTROL(50KG DAP)',b:'CONTROL(100KG DAP)',c:'CONTROL(NO DAP)',d:'BC-250KG',e:'BC- 500KG',f:'BC-400KG',g:'BC-2000KG',h:'EG-1000KG',i:'EG-1000/BC 250KG',j:'EG-1000/BC 500KG',k:'FM-4000KG',l:'BC-250+FM 600KG',m:'BC-250+FM 1600KG',n:'BC-250+FM 4000KG',o:'BC-500+FM 4000KG'};
+const SEQ='abcdefghijklmnoabcjikhlgmfneodabcjdkelfmgnhoi';
+const NM=[...SEQ].map((c,i)=>T[c]+'-'+(i+1)),FN=i=>18168+ +i;
+const M=[['pop','Population (stalks per 10 m row)','L','avg_population',0],['ht','Cane height (m)','HT','avg_cane_height',2],['nd','No. of internodes per cane','ND','avg_nodes_per_cane',2],['nl','Internode length (cm), middle of cane','NL','avg_internode_length',2],['cd','Cane diameter (cm), middle of cane','CD','avg_cane_diameter',2],['leaf_len','Leaf length (cm)','Leaf ','avg_leaf_length',2],['leaf_wid','Leaf width (cm)','Leaf ','avg_leaf_width',2]];
+const LC=['Dark green (1)','Greenish yellow (2)','Pale green (3)','Yellow (4)'],LV=n=>['Free (1)','Low (2)','Medium (3)','High (4)','Very high (5)'].map((t,i)=>[i+1,n+' '+t]);
+const $=id=>document.getElementById(id);let D=JSON.parse(localStorage.bcd||'{}'),P={},cur=1,wid=null,B=[],lock=null,busy=false;
+const sav=()=>localStorage.bcd=JSON.stringify(D);
+const toast=m=>{const t=$('toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',3200)};
+const db=new Promise(r=>{const q=indexedDB.open('bc',2);q.onupgradeneeded=()=>{const d=q.result,h=n=>d.objectStoreNames.contains(n);if(!h('r'))d.createObjectStore('r',{keyPath:'id',autoIncrement:true});if(!h('p'))d.createObjectStore('p')};q.onsuccess=()=>r(q.result)});
+const tx=async(m,f,n='r')=>{const d=await db;return new Promise((res,rej)=>{const t=d.transaction(n,m),q=f(t.objectStore(n));t.oncomplete=()=>res(q.result);t.onabort=t.onerror=()=>rej(t.error)})};
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*60000).toISOString().slice(0,10)};
+const mean=a=>{a=a.filter(v=>v!==''&&!isNaN(v)).map(Number);return a.length?a.reduce((x,y)=>x+y,0)/a.length:''};
+const rnd=(v,n)=>v===''?'':+v.toFixed(n);
+function bind(el,k){el.value=D[k]??el.value??'';el.oninput=()=>{D[k]=el.value;sav();if(k=='biochar_id')look();if(/^s\d/.test(k))avgs()}}
+function look(){const v=D.biochar_id;D.field_name=v?NM[v-1]:'';D.field_number=v?FN(v):'';$('field_name').value=D.field_name;$('field_number').value=D.field_number;sav()}
+function init(){
+ $('biochar_id').innerHTML='<option value="">Select ID…</option>'+NM.map((n,i)=>`<option value="${i+1}">${i+1} - ${n}</option>`).join('');
+ D.entry_date=D.entry_date||today();D.enumerator=D.enumerator||localStorage.bce||'';
+ ['biochar_id','entry_date','enumerator','trial_plot','plot','trial_plot_1_acre','general_observation'].forEach(k=>bind($(k),k));
+ $('enumerator').addEventListener('input',e=>localStorage.bce=e.target.value);look();bi();
+ $('tabs').innerHTML=[1,2,3,4,5].map(i=>`<button id="t${i}" onclick="tab(${i})">${i}</button>`).join('');tab(1);
+ $('ph').innerHTML=[1,2,3,4,5].map(i=>`<div class="ph"><img id="im${i}" hidden><label style="margin:0;flex:1">Photo ${i} of 5<input type="file" accept="image/*" capture="environment" onchange="pic(${i},this)"></label></div>`).join('');cnt();[1,2,3,4,5].forEach(async i=>{const x=await tx('readonly',s=>s.get(i),'p');if(x){P[i]=x;$('im'+i).src=x;$('im'+i).hidden=false}})}
+function tab(i){cur=i;[1,2,3,4,5].forEach(n=>$('t'+n).className=n==i?'on':'');
+ let h=`<h3 style="margin-top:0">Station ${i} of 5: location (GPS point)</h3><button class="o" onclick="gps(${i})">Capture GPS point</button><div class="avg" id="g${i}">${D['s'+i+'_lat']?D['s'+i+'_lat']+', '+D['s'+i+'_lon']+' (±'+D['s'+i+'_acc']+' m)':'Not captured'}</div>`;
+ M.forEach(m=>{h+=`<h3>${m[1]}</h3><div class="grid">`+[...Array(10)].map((_,j)=>`<div><label>${m[2]}${j+1}</label><input type="number" step="any" inputmode="decimal" data-k="s${i}_${m[0]}${j+1}"></div>`).join('')+`</div><div class="avg" id="a${i}_${m[0]}"></div>`});
+ h+=`<h3>Leaf colour</h3><select data-k="s${i}_leaf_colour"><option value="">Select…</option>${LC.map((t,j)=>`<option value="${j+1}">${t}</option>`).join('')}</select>`;
+ [['weeds','Weeds'],['pests','Pests'],['disease','Disease']].forEach(([k,n])=>{h+=`<h3>${n}</h3><select data-k="s${i}_${k}" onchange="nm(${i})"><option value="">Select…</option>${LV(n).map(o=>`<option value="${o[0]}">${o[1]}</option>`).join('')}</select>`;if(k!='weeds')h+=`<div id="n${k}${i}"><label>Name of ${k=='pests'?'pest':'disease'}</label><input data-k="s${i}_${k=='pests'?'pest':'disease'}_name"></div>`});
+ $('st').innerHTML=h;$('st').querySelectorAll('[data-k]').forEach(e=>bind(e,e.dataset.k));nm(i);avgs()}
+function nm(i){['pests','disease'].forEach(k=>$('n'+k+i).style.display=(D['s'+i+'_'+k]||'1')=='1'?'none':'block')}
+function avgs(){const i=cur;M.forEach(m=>{const v=mean([...Array(10)].map((_,j)=>D[`s${i}_${m[0]}${j+1}`]??''));D[`s${i}_avg_${m[0]}`]=rnd(v,m[0]=='pop'?0:2);$(`a${i}_${m[0]}`).textContent='Station average: '+(D[`s${i}_avg_${m[0]}`]===''?'-':D[`s${i}_avg_${m[0]}`])});
+ [1,2,3,4,5].forEach(n=>$('t'+n).textContent=n+(Object.keys(D).some(k=>k.startsWith('s'+n+'_')&&D[k]!==''&&!k.includes('avg_'))?' ✓':''));sav()}
+function gps(i){navigator.geolocation.getCurrentPosition(p=>{D[`s${i}_lat`]=p.coords.latitude.toFixed(6);D[`s${i}_lon`]=p.coords.longitude.toFixed(6);D[`s${i}_acc`]=Math.round(p.coords.accuracy);sav();if($('g'+i))$('g'+i).textContent=`${D[`s${i}_lat`]}, ${D[`s${i}_lon`]} (±${D[`s${i}_acc`]} m)`;avgs()},e=>toast('GPS failed: '+e.message),{enableHighAccuracy:true,timeout:30000})}
+function area(p){if(p.length<3)return 0;const R=6371000,l=p[0][0]*Math.PI/180,xy=p.map(c=>[(c[1]-p[0][1])*Math.PI/180*R*Math.cos(l),(c[0]-p[0][0])*Math.PI/180*R]);let s=0;xy.forEach((c,i)=>{const d=xy[(i+1)%xy.length];s+=c[0]*d[1]-d[0]*c[1]});return Math.abs(s/2)}
+function bi(){draw();const p=D.boundary?D.boundary.split(';').map(s=>s.split(' ').map(Number)):[];$('bi').textContent=p.length?`${p.length} points, about ${Math.round(area(p))} m² (${(area(p)/4046.86).toFixed(2)} acres)`:'No boundary recorded'}
+function bnd(){const b=$('bs');if(wid!=null){navigator.geolocation.clearWatch(wid);wid=null;b.textContent='Start walking';navigator.wakeLock&&lock&&lock.release();bi();return}
+ if(D.boundary&&!confirm('Replace the recorded boundary?'))return;
+ B=[];b.textContent='Stop and save boundary';navigator.wakeLock?.request('screen').then(l=>lock=l).catch(()=>{});wid=navigator.geolocation.watchPosition(p=>{here(p);if(p.coords.accuracy>25){$('bi').textContent='Waiting for better GPS (±'+Math.round(p.coords.accuracy)+' m)';return}const c=[+p.coords.latitude.toFixed(6),+p.coords.longitude.toFixed(6)],l=B[B.length-1];if(!l||Math.hypot(c[0]-l[0],c[1]-l[1])*111000>3){B.push(c);D.boundary=B.map(p=>p.join(' ')).join(';');sav();draw(B);$('bi').textContent=B.length+' points recorded…'}},e=>toast('GPS failed: '+e.message),{enableHighAccuracy:true})}
+function pic(i,inp){const f=inp.files[0];if(!f)return;const im=new Image;im.onload=()=>{const s=Math.min(1,1280/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=im.width*s;c.height=im.height*s;c.getContext('2d').drawImage(im,0,0,c.width,c.height);P[i]=c.toDataURL('image/jpeg',.7);tx('readwrite',s=>s.put(P[i],i),'p').catch(()=>toast('Photo not stored. Free some space and retake it.'));$('im'+i).src=P[i];$('im'+i).hidden=false};im.src=URL.createObjectURL(f)}
+function calc(){const r={...D,n_stations:[1,2,3,4,5].filter(i=>D[`s${i}_lat`]).length};
+ [1,2,3,4,5].forEach(i=>M.forEach(m=>r[`s${i}_avg_${m[0]}`]=rnd(mean([...Array(10)].map((_,j)=>D[`s${i}_${m[0]}${j+1}`]??'')),m[0]=='pop'?0:2)));
+ M.forEach(m=>{const v=mean([1,2,3,4,5].map(i=>r[`s${i}_avg_${m[0]}`]));r[m[3]]=rnd(v,m[4])});
+ r.avg_plants_per_metre=r.avg_population===''?'':+(r.avg_population/10).toFixed(2);
+ const p=D.boundary?D.boundary.split(';').map(s=>s.split(' ').map(Number)):[];r.boundary_area_m2=p.length<3?'':Math.round(area(p));return r}
+async function save(){const m=[];if(!D.biochar_id)m.push('Biochar field ID');if(!D.entry_date)m.push('Date of entry');if(!(D.enumerator||'').trim())m.push('Name of field person');
+ if(m.length)return page(0),toast('Required: '+m.join(', '));
+ if(busy)return;busy=true;if(wid!=null)bnd();const r=calc();r.photos=P;r.saved_at=new Date().toISOString();
+ try{await tx('readwrite',s=>s.add(r))}catch(e){busy=false;return toast('Not saved. Free some phone space and try again.')}
+ await tx('readwrite',s=>s.clear(),'p');D={enumerator:D.enumerator,entry_date:today()};P={};B=[];sav();
+ document.querySelectorAll('#vf input,#vf textarea,#vf select').forEach(e=>e.value='');init();page(0);busy=false;toast('Record saved')}
+function show(v){$('vf').style.display=v=='f'?'':'none';$('vr').style.display=v=='r'?'':'none';$('sv').style.display=v=='f'?'':'none';if(v=='r')list()}
+async function cnt(){$('cnt').textContent=(await tx('readonly',s=>s.count()))+' saved'}
+async function list(){const a=await tx('readonly',s=>s.getAll());$('rl').innerHTML=a.length?a.reverse().map(r=>`<div class="rec"><div><b>${r.field_name}</b><br><span class="note">${r.entry_date} · ${r.enumerator}</span></div><button class="d" onclick="del(${r.id})">Delete</button></div>`).join(''):'<p class="note">No records yet.</p>'}
+async function del(id){if(confirm('Delete this record?')){await tx('readwrite',s=>s.delete(id));list();cnt()}}
+function cols(){const c=['id','saved_at','biochar_id','field_name','field_number','entry_date','enumerator','trial_plot','plot','trial_plot_1_acre','n_stations',...M.map(m=>m[3]),'avg_plants_per_metre','boundary','boundary_area_m2'];
+ [1,2,3,4,5].forEach(i=>{c.push(`s${i}_lat`,`s${i}_lon`,`s${i}_acc`);M.forEach(m=>{for(let j=1;j<=10;j++)c.push(`s${i}_${m[0]}${j}`);c.push(`s${i}_avg_${m[0]}`)});['leaf_colour','weeds','pests','pest_name','disease','disease_name'].forEach(k=>c.push(`s${i}_${k}`))});return [...c,'general_observation','photos_taken']}
+function dl(n,t,x){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([x],{type:t}));a.download=n;a.click()}
+async function csv(share){const a=await tx('readonly',s=>s.getAll()),c=cols(),q=v=>`"${String(v??'').replace(/"/g,'""')}"`;
+ out(share,'bc_crop_monitoring_'+today()+'.csv','text/csv','\ufeff'+[c.join(','),...a.map(r=>(r.photos_taken=Object.keys(r.photos||{}).length,c.map(k=>q(r[k])).join(',')))].join('\n'))}
+function out(share,n,t,x){const f=new File([x],n,{type:t});if(share&&navigator.canShare?.({files:[f]}))navigator.share({files:[f]}).catch(()=>{});else dl(n,t,x)}
+async function json(){dl('bc_backup_'+today()+'.json','application/json',JSON.stringify(await tx('readonly',s=>s.getAll())))}
+let map,shape,me,pg=0;
+function setupMap(){if(map||!window.L)return;map=L.map('map').setView([0.3,34.6],9);
+ const o={crossOrigin:true,maxZoom:20};
+ const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{...o,maxNativeZoom:18,attribution:'Imagery © Esri and contributors'}).addTo(map);
+ const st=L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{...o,maxNativeZoom:19,attribution:'© OpenStreetMap contributors'});
+ L.control.layers({Satellite:sat,Streets:st}).addTo(map)}
+function draw(pts){if(!map)return;if(shape){shape.remove();shape=null}
+ const p=pts||(D.boundary?D.boundary.split(';').map(s=>s.split(' ').map(Number)):[]);if(!p.length)return;
+ shape=(wid!=null?L.polyline(p,{color:'#ffd600',weight:4}):L.polygon(p,{color:'#ffd600',weight:3})).addTo(map);
+ if(wid==null)map.fitBounds(shape.getBounds(),{maxZoom:18})}
+function here(p){if(!map)return;const c=[p.coords.latitude,p.coords.longitude];
+ if(!me)me=L.circleMarker(c,{radius:8,color:'#fff',fillColor:'#2095f3',fillOpacity:1}).addTo(map);else me.setLatLng(c);
+ map.setView(c,Math.max(map.getZoom(),18))}
+function page(n){const a=document.querySelectorAll('#vf>section');pg=Math.max(0,Math.min(a.length-1,n));
+ a.forEach((e,i)=>e.classList.toggle('on',i==pg));$('bar').style.width=(pg+1)/a.length*100+'%';
+ $('bk').hidden=pg==0;$('nx').hidden=pg==a.length-1;$('sb').hidden=pg!=a.length-1;scrollTo(0,0);
+ if(a[pg].contains($('map'))){setupMap();if(map){map.invalidateSize();draw(wid!=null?B:undefined);if(!D.boundary&&wid==null)navigator.geolocation.getCurrentPosition(here,()=>{},{enableHighAccuracy:true})}else $('map').textContent='Map not loaded. Open the app once with internet. You can still record the boundary.'}}
+//GIS
+async function fields(){const a=await tx('readonly',s=>s.getAll()),keys=cols().filter(k=>k!='boundary'),out=[];
+ for(const r of a){const p=(r.boundary||'').split(';').filter(Boolean).map(s=>{const[y,x]=s.split(' ').map(Number);return[x,y]});if(p.length<3)continue;
+  let t=0;p.forEach((c,i)=>{const d=p[(i+1)%p.length];t+=(c[0]-p[0][0])*(d[1]-p[0][1])-(d[0]-p[0][0])*(c[1]-p[0][1])});if(t<0)p.reverse();
+  r.photos_taken=Object.keys(r.photos||{}).length;out.push({ring:[...p,p[0]],props:Object.fromEntries(keys.map(k=>[k,r[k]===''||r[k]===undefined?null:r[k]]))})}
+ if(!out.length)toast('No saved records have a field boundary');return{keys,out}}
+async function geojson(){const{out}=await fields();if(!out.length)return;
+ dl('bc_fields_'+today()+'.geojson','application/geo+json',JSON.stringify({type:'FeatureCollection',features:out.map(f=>({type:'Feature',geometry:{type:'Polygon',coordinates:[f.ring]},properties:f.props}))}))}
+function geom(ring){const v=new DataView(new ArrayBuffer(8+13+16*ring.length));[71,80,0,1].forEach((b,i)=>v.setUint8(i,b));v.setInt32(4,4326,true);v.setUint8(8,1);v.setUint32(9,3,true);v.setUint32(13,1,true);v.setUint32(17,ring.length,true);
+ ring.forEach((c,i)=>{v.setFloat64(21+16*i,c[0],true);v.setFloat64(29+16*i,c[1],true)});return new Uint8Array(v.buffer)}
+function build(db,keys,out){
+ const num=k=>out.every(f=>f.props[k]===null||!isNaN(f.props[k]))&&!/name|observation|plot|enumerator|_at|date/.test(k);
+ db.run(`PRAGMA application_id=1196444487;PRAGMA user_version=10300;
+ CREATE TABLE gpkg_spatial_ref_sys(srs_name TEXT NOT NULL,srs_id INTEGER PRIMARY KEY,organization TEXT NOT NULL,organization_coordsys_id INTEGER NOT NULL,definition TEXT NOT NULL,description TEXT);
+ INSERT INTO gpkg_spatial_ref_sys VALUES('Undefined cartesian',-1,'NONE',-1,'undefined',NULL),('Undefined geographic',0,'NONE',0,'undefined',NULL),('WGS 84',4326,'EPSG',4326,'GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433],AUTHORITY["EPSG","4326"]]',NULL);
+ CREATE TABLE gpkg_contents(table_name TEXT PRIMARY KEY,data_type TEXT NOT NULL,identifier TEXT UNIQUE,description TEXT DEFAULT '',last_change DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),min_x DOUBLE,min_y DOUBLE,max_x DOUBLE,max_y DOUBLE,srs_id INTEGER REFERENCES gpkg_spatial_ref_sys(srs_id));
+ CREATE TABLE gpkg_geometry_columns(table_name TEXT NOT NULL UNIQUE,column_name TEXT NOT NULL,geometry_type_name TEXT NOT NULL,srs_id INTEGER NOT NULL,z TINYINT NOT NULL,m TINYINT NOT NULL,PRIMARY KEY(table_name,column_name));
+ INSERT INTO gpkg_geometry_columns VALUES('fields','geom','POLYGON',4326,0,0);
+ CREATE TABLE fields(fid INTEGER PRIMARY KEY AUTOINCREMENT,geom POLYGON,${keys.map(k=>`"${k}" ${num(k)?'REAL':'TEXT'}`).join(',')})`);
+ const all=out.flatMap(f=>f.ring),x=all.map(c=>c[0]),y=all.map(c=>c[1]),lo=a=>a.reduce((p,q)=>Math.min(p,q)),hi=a=>a.reduce((p,q)=>Math.max(p,q));
+ db.run(`INSERT INTO gpkg_contents(table_name,data_type,identifier,min_x,min_y,max_x,max_y,srs_id) VALUES('fields','features','fields',?,?,?,?,4326)`,[lo(x),lo(y),hi(x),hi(y)]);
+ out.forEach(f=>db.run(`INSERT INTO fields(geom,${keys.map(k=>`"${k}"`)}) VALUES(?${',?'.repeat(keys.length)})`,[geom(f.ring),...keys.map(k=>f.props[k])]))}
+async function gpkg(){const{keys,out}=await fields();if(!out.length)return;
+ try{const SQL=await initSqlJs({locateFile:f=>'https://cdnjs.cloudflare.com/ajax/libs/sql.js/1.10.3/'+f}),db=new SQL.Database();build(db,keys,out);dl('bc_fields_'+today()+'.gpkg','application/geopackage+sqlite3',db.export());db.close()}
+ catch(e){toast('GeoPackage failed. Open the app once with internet, then try again.')}}
+init();page(0);
+navigator.storage?.persist?.();if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script></body></html>
